@@ -1,0 +1,893 @@
+[
+ {
+  "table": "users",
+  "comment": "Customers, agents, merchants, banks and system billers",
+  "columns": [
+   {
+    "column": "user_id",
+    "type": "int(10) unsigned",
+    "nullable": "NO",
+    "default": "",
+    "keys": "PK",
+    "references": "",
+    "comment": "PK - surrogate key"
+   },
+   {
+    "column": "phone_number",
+    "type": "varchar(15)",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "UQ",
+    "references": "",
+    "comment": "MSISDN in international format, digits only (e.g. 250788000001). NULL for businesses without a number"
+   },
+   {
+    "column": "full_name",
+    "type": "varchar(120)",
+    "nullable": "NO",
+    "default": "",
+    "keys": "",
+    "references": "",
+    "comment": "Display name as it appears in the SMS"
+   },
+   {
+    "column": "user_type",
+    "type": "enum('CUSTOMER','AGENT','MERCHANT','BANK','SYSTEM')",
+    "nullable": "NO",
+    "default": "'CUSTOMER'",
+    "keys": "",
+    "references": "",
+    "comment": "Role of the party in the MoMo ecosystem"
+   },
+   {
+    "column": "momo_code",
+    "type": "varchar(20)",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "",
+    "references": "",
+    "comment": "Merchant / till code printed in payment SMS (e.g. 12845); for the wallet owner: the MoMo account number"
+   },
+   {
+    "column": "account_status",
+    "type": "enum('ACTIVE','SUSPENDED','CLOSED')",
+    "nullable": "NO",
+    "default": "'ACTIVE'",
+    "keys": "",
+    "references": "",
+    "comment": "Account state"
+   },
+   {
+    "column": "created_at",
+    "type": "datetime",
+    "nullable": "NO",
+    "default": "current_timestamp()",
+    "keys": "",
+    "references": "",
+    "comment": "Row creation time"
+   },
+   {
+    "column": "updated_at",
+    "type": "datetime",
+    "nullable": "NO",
+    "default": "current_timestamp()",
+    "keys": "",
+    "references": "",
+    "comment": "Last modification time"
+   },
+   {
+    "column": "identity_key",
+    "type": "varchar(170)",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "UQ GEN",
+    "references": "",
+    "comment": "Generated natural key. UNIQUE: the same party can never be stored twice, while the same name with a different till code is a different merchant"
+   }
+  ]
+ },
+ {
+  "table": "transaction_categories",
+  "comment": "Payment / transfer types (hierarchical)",
+  "columns": [
+   {
+    "column": "category_id",
+    "type": "smallint(5) unsigned",
+    "nullable": "NO",
+    "default": "",
+    "keys": "PK",
+    "references": "",
+    "comment": "PK - surrogate key"
+   },
+   {
+    "column": "parent_category_id",
+    "type": "smallint(5) unsigned",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "FK",
+    "references": "transaction_categories.category_id",
+    "comment": "FK -> transaction_categories.category_id (NULL for top level)"
+   },
+   {
+    "column": "category_code",
+    "type": "varchar(30)",
+    "nullable": "NO",
+    "default": "",
+    "keys": "UQ",
+    "references": "",
+    "comment": "Stable machine-readable code used by the parser (e.g. AIRTIME)"
+   },
+   {
+    "column": "category_name",
+    "type": "varchar(80)",
+    "nullable": "NO",
+    "default": "",
+    "keys": "UQ",
+    "references": "",
+    "comment": "Human readable name"
+   },
+   {
+    "column": "description",
+    "type": "varchar(255)",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "",
+    "references": "",
+    "comment": "What kind of SMS / operation this category covers"
+   },
+   {
+    "column": "direction",
+    "type": "enum('IN','OUT')",
+    "nullable": "NO",
+    "default": "",
+    "keys": "",
+    "references": "",
+    "comment": "Money direction relative to the wallet owner"
+   },
+   {
+    "column": "fee_applicable",
+    "type": "tinyint(1)",
+    "nullable": "NO",
+    "default": "0",
+    "keys": "",
+    "references": "",
+    "comment": "1 if this kind of operation can carry a fee"
+   },
+   {
+    "column": "is_active",
+    "type": "tinyint(1)",
+    "nullable": "NO",
+    "default": "1",
+    "keys": "",
+    "references": "",
+    "comment": "0 hides the category without deleting history"
+   }
+  ]
+ },
+ {
+  "table": "transactions",
+  "comment": "Parsed mobile money transactions",
+  "columns": [
+   {
+    "column": "transaction_id",
+    "type": "bigint(20) unsigned",
+    "nullable": "NO",
+    "default": "",
+    "keys": "PK",
+    "references": "",
+    "comment": "PK - surrogate key"
+   },
+   {
+    "column": "external_txn_id",
+    "type": "varchar(30)",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "UQ",
+    "references": "",
+    "comment": "Financial Transaction Id / TxId printed by MoMo (NULL when the SMS has none, e.g. mobile transfers)"
+   },
+   {
+    "column": "external_ref",
+    "type": "varchar(80)",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "",
+    "references": "",
+    "comment": "External Transaction Id supplied by a third-party biller (SMS family *164*)"
+   },
+   {
+    "column": "sms_id",
+    "type": "bigint(20) unsigned",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "FK UQ",
+    "references": "sms_messages.sms_id",
+    "comment": "FK -> sms_messages.sms_id (1:1 - one SMS produces at most one transaction)"
+   },
+   {
+    "column": "category_id",
+    "type": "smallint(5) unsigned",
+    "nullable": "NO",
+    "default": "",
+    "keys": "FK",
+    "references": "transaction_categories.category_id",
+    "comment": "FK -> transaction_categories.category_id"
+   },
+   {
+    "column": "sender_id",
+    "type": "int(10) unsigned",
+    "nullable": "NO",
+    "default": "",
+    "keys": "FK",
+    "references": "users.user_id",
+    "comment": "FK -> users.user_id (who the money came from)"
+   },
+   {
+    "column": "receiver_id",
+    "type": "int(10) unsigned",
+    "nullable": "NO",
+    "default": "",
+    "keys": "FK",
+    "references": "users.user_id",
+    "comment": "FK -> users.user_id (who the money went to)"
+   },
+   {
+    "column": "amount",
+    "type": "decimal(14,2)",
+    "nullable": "NO",
+    "default": "",
+    "keys": "",
+    "references": "",
+    "comment": "Transaction amount, always positive"
+   },
+   {
+    "column": "fee",
+    "type": "decimal(12,2)",
+    "nullable": "NO",
+    "default": "0.00",
+    "keys": "",
+    "references": "",
+    "comment": "Fee charged to the wallet owner"
+   },
+   {
+    "column": "total_debit",
+    "type": "decimal(15,2)",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "GEN",
+    "references": "",
+    "comment": "Generated: amount + fee"
+   },
+   {
+    "column": "balance_after",
+    "type": "decimal(14,2)",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "",
+    "references": "",
+    "comment": "Wallet balance reported in the SMS after the transaction"
+   },
+   {
+    "column": "currency",
+    "type": "char(3)",
+    "nullable": "NO",
+    "default": "'RWF'",
+    "keys": "",
+    "references": "",
+    "comment": "ISO-4217 currency code"
+   },
+   {
+    "column": "status",
+    "type": "enum('PENDING','COMPLETED','FAILED','REVERSED')",
+    "nullable": "NO",
+    "default": "'COMPLETED'",
+    "keys": "",
+    "references": "",
+    "comment": "Processing state"
+   },
+   {
+    "column": "txn_datetime",
+    "type": "datetime",
+    "nullable": "NO",
+    "default": "",
+    "keys": "",
+    "references": "",
+    "comment": "Moment the transaction happened (from the SMS text)"
+   },
+   {
+    "column": "description",
+    "type": "varchar(255)",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "",
+    "references": "",
+    "comment": "Short free-text note"
+   },
+   {
+    "column": "is_deleted",
+    "type": "tinyint(1)",
+    "nullable": "NO",
+    "default": "0",
+    "keys": "",
+    "references": "",
+    "comment": "Soft-delete flag (hard deletes are blocked by trigger)"
+   },
+   {
+    "column": "deleted_at",
+    "type": "datetime",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "",
+    "references": "",
+    "comment": "When the row was soft-deleted"
+   },
+   {
+    "column": "delete_reason",
+    "type": "varchar(255)",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "",
+    "references": "",
+    "comment": "Why the row was soft-deleted"
+   },
+   {
+    "column": "created_at",
+    "type": "datetime",
+    "nullable": "NO",
+    "default": "current_timestamp()",
+    "keys": "",
+    "references": "",
+    "comment": "Row creation time"
+   },
+   {
+    "column": "updated_at",
+    "type": "datetime",
+    "nullable": "NO",
+    "default": "current_timestamp()",
+    "keys": "",
+    "references": "",
+    "comment": "Last modification time"
+   }
+  ]
+ },
+ {
+  "table": "tags",
+  "comment": "Labels attached to transactions",
+  "columns": [
+   {
+    "column": "tag_id",
+    "type": "smallint(5) unsigned",
+    "nullable": "NO",
+    "default": "",
+    "keys": "PK",
+    "references": "",
+    "comment": "PK - surrogate key"
+   },
+   {
+    "column": "tag_name",
+    "type": "varchar(40)",
+    "nullable": "NO",
+    "default": "",
+    "keys": "UQ",
+    "references": "",
+    "comment": "Label, upper-case (e.g. HIGH_VALUE)"
+   },
+   {
+    "column": "description",
+    "type": "varchar(255)",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "",
+    "references": "",
+    "comment": "Meaning of the tag"
+   },
+   {
+    "column": "created_at",
+    "type": "datetime",
+    "nullable": "NO",
+    "default": "current_timestamp()",
+    "keys": "",
+    "references": "",
+    "comment": "Row creation time"
+   }
+  ]
+ },
+ {
+  "table": "transaction_tags",
+  "comment": "Junction: many transactions <-> many tags",
+  "columns": [
+   {
+    "column": "transaction_id",
+    "type": "bigint(20) unsigned",
+    "nullable": "NO",
+    "default": "",
+    "keys": "PK FK",
+    "references": "transactions.transaction_id",
+    "comment": "PK part 1 / FK -> transactions.transaction_id"
+   },
+   {
+    "column": "tag_id",
+    "type": "smallint(5) unsigned",
+    "nullable": "NO",
+    "default": "",
+    "keys": "PK FK",
+    "references": "tags.tag_id",
+    "comment": "PK part 2 / FK -> tags.tag_id"
+   },
+   {
+    "column": "tagged_by",
+    "type": "varchar(100)",
+    "nullable": "NO",
+    "default": "'system'",
+    "keys": "",
+    "references": "",
+    "comment": "Who or what applied the tag"
+   },
+   {
+    "column": "tagged_at",
+    "type": "datetime",
+    "nullable": "NO",
+    "default": "current_timestamp()",
+    "keys": "",
+    "references": "",
+    "comment": "When the tag was applied"
+   }
+  ]
+ },
+ {
+  "table": "import_batches",
+  "comment": "Each run of the XML import pipeline",
+  "columns": [
+   {
+    "column": "batch_id",
+    "type": "int(10) unsigned",
+    "nullable": "NO",
+    "default": "",
+    "keys": "PK",
+    "references": "",
+    "comment": "PK - surrogate key of the import run"
+   },
+   {
+    "column": "source_file",
+    "type": "varchar(255)",
+    "nullable": "NO",
+    "default": "",
+    "keys": "",
+    "references": "",
+    "comment": "Name of the XML export that was imported"
+   },
+   {
+    "column": "file_sha256",
+    "type": "char(64)",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "",
+    "references": "",
+    "comment": "SHA-256 checksum of the file (detects re-imports)"
+   },
+   {
+    "column": "started_at",
+    "type": "datetime",
+    "nullable": "NO",
+    "default": "current_timestamp()",
+    "keys": "",
+    "references": "",
+    "comment": "When the import started"
+   },
+   {
+    "column": "finished_at",
+    "type": "datetime",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "",
+    "references": "",
+    "comment": "When the import ended (NULL while running)"
+   },
+   {
+    "column": "total_records",
+    "type": "int(10) unsigned",
+    "nullable": "NO",
+    "default": "0",
+    "keys": "",
+    "references": "",
+    "comment": "Number of <sms> elements found in the file"
+   },
+   {
+    "column": "parsed_ok",
+    "type": "int(10) unsigned",
+    "nullable": "NO",
+    "default": "0",
+    "keys": "",
+    "references": "",
+    "comment": "Messages successfully turned into transactions"
+   },
+   {
+    "column": "parsed_failed",
+    "type": "int(10) unsigned",
+    "nullable": "NO",
+    "default": "0",
+    "keys": "",
+    "references": "",
+    "comment": "Messages that could not be classified or parsed"
+   },
+   {
+    "column": "skipped_non_financial",
+    "type": "int(10) unsigned",
+    "nullable": "NO",
+    "default": "0",
+    "keys": "",
+    "references": "",
+    "comment": "OTP and information-only messages: stored as evidence but not turned into transactions"
+   },
+   {
+    "column": "duplicates_skipped",
+    "type": "int(10) unsigned",
+    "nullable": "NO",
+    "default": "0",
+    "keys": "",
+    "references": "",
+    "comment": "Messages rejected because body_hash already exists"
+   },
+   {
+    "column": "status",
+    "type": "enum('RUNNING','COMPLETED','FAILED')",
+    "nullable": "NO",
+    "default": "'RUNNING'",
+    "keys": "",
+    "references": "",
+    "comment": "Lifecycle state of the import"
+   },
+   {
+    "column": "backup_set",
+    "type": "char(36)",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "",
+    "references": "",
+    "comment": "XML root attribute backup_set (UUID of the phone backup)"
+   },
+   {
+    "column": "backup_date_ms",
+    "type": "bigint(20) unsigned",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "",
+    "references": "",
+    "comment": "XML root attribute backup_date (epoch milliseconds)"
+   },
+   {
+    "column": "declared_count",
+    "type": "int(10) unsigned",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "",
+    "references": "",
+    "comment": "XML root attribute count: messages the backup claims to hold (may exceed the file received)"
+   }
+  ]
+ },
+ {
+  "table": "sms_messages",
+  "comment": "Raw SMS records exactly as exported in the XML",
+  "columns": [
+   {
+    "column": "sms_id",
+    "type": "bigint(20) unsigned",
+    "nullable": "NO",
+    "default": "",
+    "keys": "PK",
+    "references": "",
+    "comment": "PK - surrogate key"
+   },
+   {
+    "column": "batch_id",
+    "type": "int(10) unsigned",
+    "nullable": "NO",
+    "default": "",
+    "keys": "FK",
+    "references": "import_batches.batch_id",
+    "comment": "FK -> import_batches.batch_id (which import loaded it)"
+   },
+   {
+    "column": "protocol",
+    "type": "tinyint(4)",
+    "nullable": "NO",
+    "default": "0",
+    "keys": "",
+    "references": "",
+    "comment": "XML attribute protocol"
+   },
+   {
+    "column": "address",
+    "type": "varchar(30)",
+    "nullable": "NO",
+    "default": "",
+    "keys": "",
+    "references": "",
+    "comment": "XML attribute address (sender id, e.g. M-Money)"
+   },
+   {
+    "column": "sms_timestamp_ms",
+    "type": "bigint(20) unsigned",
+    "nullable": "NO",
+    "default": "",
+    "keys": "",
+    "references": "",
+    "comment": "XML attribute date: epoch milliseconds"
+   },
+   {
+    "column": "sms_datetime",
+    "type": "datetime",
+    "nullable": "NO",
+    "default": "",
+    "keys": "",
+    "references": "",
+    "comment": "sms_timestamp_ms converted to local date-time"
+   },
+   {
+    "column": "sms_type",
+    "type": "tinyint(4)",
+    "nullable": "NO",
+    "default": "1",
+    "keys": "",
+    "references": "",
+    "comment": "XML attribute type (1 = received)"
+   },
+   {
+    "column": "body",
+    "type": "text",
+    "nullable": "NO",
+    "default": "",
+    "keys": "",
+    "references": "",
+    "comment": "XML attribute body: the full SMS text"
+   },
+   {
+    "column": "service_center",
+    "type": "varchar(30)",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "",
+    "references": "",
+    "comment": "XML attribute service_center"
+   },
+   {
+    "column": "readable_date",
+    "type": "varchar(40)",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "",
+    "references": "",
+    "comment": "XML attribute readable_date (as exported)"
+   },
+   {
+    "column": "contact_name",
+    "type": "varchar(80)",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "",
+    "references": "",
+    "comment": "XML attribute contact_name"
+   },
+   {
+    "column": "date_sent_ms",
+    "type": "bigint(20) unsigned",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "",
+    "references": "",
+    "comment": "XML attribute date_sent: epoch milliseconds when the operator sent the SMS"
+   },
+   {
+    "column": "sub_id",
+    "type": "tinyint(4)",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "",
+    "references": "",
+    "comment": "XML attribute sub_id: SIM subscription the SMS arrived on"
+   },
+   {
+    "column": "message_class",
+    "type": "enum('TRANSACTION','OTP','NOTIFICATION','UNKNOWN')",
+    "nullable": "NO",
+    "default": "'UNKNOWN'",
+    "keys": "",
+    "references": "",
+    "comment": "Result of classification: financial transaction, one-time password, information-only notice, or unrecognised"
+   },
+   {
+    "column": "is_redacted",
+    "type": "tinyint(1)",
+    "nullable": "NO",
+    "default": "0",
+    "keys": "",
+    "references": "",
+    "comment": "1 if secrets (OTP, electricity token) were masked in body before storage"
+   },
+   {
+    "column": "body_hash",
+    "type": "char(64)",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "UQ GEN",
+    "references": "",
+    "comment": "Generated SHA-256 fingerprint; UNIQUE so the same SMS can never be loaded twice"
+   },
+   {
+    "column": "is_parsed",
+    "type": "tinyint(1)",
+    "nullable": "NO",
+    "default": "0",
+    "keys": "",
+    "references": "",
+    "comment": "1 once a transaction was extracted from this SMS"
+   }
+  ]
+ },
+ {
+  "table": "system_logs",
+  "comment": "Processing / pipeline event log",
+  "columns": [
+   {
+    "column": "log_id",
+    "type": "bigint(20) unsigned",
+    "nullable": "NO",
+    "default": "",
+    "keys": "PK",
+    "references": "",
+    "comment": "PK - surrogate key"
+   },
+   {
+    "column": "batch_id",
+    "type": "int(10) unsigned",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "FK",
+    "references": "import_batches.batch_id",
+    "comment": "FK -> import_batches.batch_id (optional context)"
+   },
+   {
+    "column": "sms_id",
+    "type": "bigint(20) unsigned",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "FK",
+    "references": "sms_messages.sms_id",
+    "comment": "FK -> sms_messages.sms_id (optional context)"
+   },
+   {
+    "column": "transaction_id",
+    "type": "bigint(20) unsigned",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "FK",
+    "references": "transactions.transaction_id",
+    "comment": "FK -> transactions.transaction_id (optional context)"
+   },
+   {
+    "column": "log_level",
+    "type": "enum('DEBUG','INFO','WARNING','ERROR','CRITICAL')",
+    "nullable": "NO",
+    "default": "'INFO'",
+    "keys": "",
+    "references": "",
+    "comment": "Severity"
+   },
+   {
+    "column": "event_type",
+    "type": "varchar(50)",
+    "nullable": "NO",
+    "default": "",
+    "keys": "",
+    "references": "",
+    "comment": "Machine-readable event (e.g. IMPORT_STARTED, PARSE_FAILED)"
+   },
+   {
+    "column": "message",
+    "type": "varchar(500)",
+    "nullable": "NO",
+    "default": "",
+    "keys": "",
+    "references": "",
+    "comment": "Human readable description"
+   },
+   {
+    "column": "details",
+    "type": "longtext",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "",
+    "references": "",
+    "comment": "Structured extra context"
+   },
+   {
+    "column": "created_at",
+    "type": "datetime",
+    "nullable": "NO",
+    "default": "current_timestamp()",
+    "keys": "",
+    "references": "",
+    "comment": "When the event was logged"
+   }
+  ]
+ },
+ {
+  "table": "audit_trail",
+  "comment": "Tamper-evident change history (append-only)",
+  "columns": [
+   {
+    "column": "audit_id",
+    "type": "bigint(20) unsigned",
+    "nullable": "NO",
+    "default": "",
+    "keys": "PK",
+    "references": "",
+    "comment": "PK - surrogate key"
+   },
+   {
+    "column": "table_name",
+    "type": "varchar(64)",
+    "nullable": "NO",
+    "default": "",
+    "keys": "",
+    "references": "",
+    "comment": "Table that was changed"
+   },
+   {
+    "column": "record_id",
+    "type": "bigint(20) unsigned",
+    "nullable": "NO",
+    "default": "",
+    "keys": "",
+    "references": "",
+    "comment": "Primary key of the changed row"
+   },
+   {
+    "column": "action",
+    "type": "enum('INSERT','UPDATE')",
+    "nullable": "NO",
+    "default": "",
+    "keys": "",
+    "references": "",
+    "comment": "Kind of change"
+   },
+   {
+    "column": "old_values",
+    "type": "longtext",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "",
+    "references": "",
+    "comment": "Row image before the change"
+   },
+   {
+    "column": "new_values",
+    "type": "longtext",
+    "nullable": "YES",
+    "default": "NULL",
+    "keys": "",
+    "references": "",
+    "comment": "Row image after the change"
+   },
+   {
+    "column": "changed_by",
+    "type": "varchar(100)",
+    "nullable": "NO",
+    "default": "",
+    "keys": "",
+    "references": "",
+    "comment": "Database account that made the change"
+   },
+   {
+    "column": "changed_at",
+    "type": "datetime",
+    "nullable": "NO",
+    "default": "current_timestamp()",
+    "keys": "",
+    "references": "",
+    "comment": "When the change happened"
+   }
+  ]
+ }
+]
