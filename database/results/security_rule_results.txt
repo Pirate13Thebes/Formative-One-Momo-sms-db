@@ -1,0 +1,288 @@
+--------------
+SELECT 'CHECK-1  negative amount' AS rule
+--------------
+
++--------------------------+
+| rule                     |
++--------------------------+
+| CHECK-1  negative amount |
++--------------------------+
+ERROR 4025 (23000) at line 9: CONSTRAINT `chk_txn_amount_positive` failed for `momo_sms_db`.`transactions`
+--------------
+INSERT INTO transactions (category_id, sender_id, receiver_id, amount, txn_datetime) VALUES (1, 2, 1, -500, '2024-06-14 10:00:00')
+--------------
+
+--------------
+SELECT 'CHECK-2  sender equals receiver' AS rule
+--------------
+
++---------------------------------+
+| rule                            |
++---------------------------------+
+| CHECK-2  sender equals receiver |
++---------------------------------+
+ERROR 4025 (23000) at line 12: CONSTRAINT `chk_txn_parties_differ` failed for `momo_sms_db`.`transactions`
+--------------
+INSERT INTO transactions (category_id, sender_id, receiver_id, amount, txn_datetime) VALUES (1, 1, 1, 500, '2024-05-20 10:00:00')
+--------------
+
+--------------
+SELECT 'CHECK-3  unsupported currency' AS rule
+--------------
+
++-------------------------------+
+| rule                          |
++-------------------------------+
+| CHECK-3  unsupported currency |
++-------------------------------+
+ERROR 4025 (23000) at line 15: CONSTRAINT `chk_txn_currency` failed for `momo_sms_db`.`transactions`
+--------------
+INSERT INTO transactions (category_id, sender_id, receiver_id, amount, currency, txn_datetime) VALUES (1, 2, 1, 500, 'XYZ', '2024-05-20 10:00:00')
+--------------
+
+--------------
+SELECT 'CHECK-4  malformed phone number' AS rule
+--------------
+
++---------------------------------+
+| rule                            |
++---------------------------------+
+| CHECK-4  malformed phone number |
++---------------------------------+
+ERROR 4025 (23000) at line 18: CONSTRAINT `chk_users_phone_format` failed for `momo_sms_db`.`users`
+--------------
+INSERT INTO users (phone_number, full_name) VALUES ('07-ABC', 'Bad Phone')
+--------------
+
+--------------
+SELECT 'UNIQUE-1  duplicate phone number' AS rule
+--------------
+
++----------------------------------+
+| rule                             |
++----------------------------------+
+| UNIQUE-1  duplicate phone number |
++----------------------------------+
+ERROR 1062 (23000) at line 21: Duplicate entry '250788000001' for key 'uq_users_phone'
+--------------
+INSERT INTO users (phone_number, full_name) VALUES ('250788000001', 'Clone Of Alex')
+--------------
+
+--------------
+SELECT 'UNIQUE-2  duplicate MoMo Financial Transaction Id' AS rule
+--------------
+
++---------------------------------------------------+
+| rule                                              |
++---------------------------------------------------+
+| UNIQUE-2  duplicate MoMo Financial Transaction Id |
++---------------------------------------------------+
+ERROR 1062 (23000) at line 24: Duplicate entry '76662021700' for key 'uq_txn_external_id'
+--------------
+INSERT INTO transactions (external_txn_id, category_id, sender_id, receiver_id, amount, txn_datetime) VALUES ('76662021700', 1, 2, 1, 100, '2024-05-20 10:00:00')
+--------------
+
+--------------
+SELECT 'UNIQUE-3  the same SMS loaded twice (body_hash)' AS rule
+--------------
+
++-------------------------------------------------+
+| rule                                            |
++-------------------------------------------------+
+| UNIQUE-3  the same SMS loaded twice (body_hash) |
++-------------------------------------------------+
+ERROR 1062 (23000) at line 27: Duplicate entry '41c57360105482de77f5e040234955bc73c76944f0627aac726552b0ae81a55c' for key 'uq_sms_body_hash'
+--------------
+INSERT INTO sms_messages (batch_id, address, sms_timestamp_ms, sms_datetime, body)
+SELECT batch_id, address, sms_timestamp_ms, sms_datetime, body FROM sms_messages WHERE sms_id = 1
+--------------
+
+--------------
+SELECT 'UNIQUE-4  one SMS cannot create two transactions (1:1)' AS rule
+--------------
+
++--------------------------------------------------------+
+| rule                                                   |
++--------------------------------------------------------+
+| UNIQUE-4  one SMS cannot create two transactions (1:1) |
++--------------------------------------------------------+
+ERROR 1062 (23000) at line 31: Duplicate entry '1' for key 'uq_txn_sms'
+--------------
+INSERT INTO transactions (sms_id, category_id, sender_id, receiver_id, amount, txn_datetime) VALUES (1, 1, 2, 1, 100, '2024-05-10 16:30:51')
+--------------
+
+--------------
+SELECT 'FK-1  unknown sender' AS rule
+--------------
+
++----------------------+
+| rule                 |
++----------------------+
+| FK-1  unknown sender |
++----------------------+
+ERROR 1452 (23000) at line 34: Cannot add or update a child row: a foreign key constraint fails (`momo_sms_db`.`transactions`, CONSTRAINT `fk_txn_sender` FOREIGN KEY (`sender_id`) REFERENCES `users` (`user_id`))
+--------------
+INSERT INTO transactions (category_id, sender_id, receiver_id, amount, txn_datetime) VALUES (1, 9999, 1, 100, '2024-05-20 10:00:00')
+--------------
+
+--------------
+SELECT 'FK-2  cannot delete a user that has transactions' AS rule
+--------------
+
++--------------------------------------------------+
+| rule                                             |
++--------------------------------------------------+
+| FK-2  cannot delete a user that has transactions |
++--------------------------------------------------+
+ERROR 1451 (23000) at line 37: Cannot delete or update a parent row: a foreign key constraint fails (`momo_sms_db`.`transactions`, CONSTRAINT `fk_txn_sender` FOREIGN KEY (`sender_id`) REFERENCES `users` (`user_id`))
+--------------
+DELETE FROM users WHERE user_id = 2
+--------------
+
+--------------
+SELECT 'RULE-01  transaction dated in the future' AS rule
+--------------
+
++------------------------------------------+
+| rule                                     |
++------------------------------------------+
+| RULE-01  transaction dated in the future |
++------------------------------------------+
+ERROR 1644 (45000) at line 40: RULE-01: transaction date cannot be in the future
+--------------
+INSERT INTO transactions (category_id, sender_id, receiver_id, amount, txn_datetime) VALUES (1, 2, 1, 100, '2099-01-01 00:00:00')
+--------------
+
+--------------
+SELECT 'RULE-04  change the amount of a settled transaction' AS rule
+--------------
+
++-----------------------------------------------------+
+| rule                                                |
++-----------------------------------------------------+
+| RULE-04  change the amount of a settled transaction |
++-----------------------------------------------------+
+ERROR 1644 (45000) at line 43: RULE-04: financial fields of a settled transaction are immutable
+--------------
+UPDATE transactions SET amount = 999999 WHERE transaction_id = 1
+--------------
+
+--------------
+SELECT 'RULE-05  illegal status transition (FAILED -> COMPLETED)' AS rule
+--------------
+
++----------------------------------------------------------+
+| rule                                                     |
++----------------------------------------------------------+
+| RULE-05  illegal status transition (FAILED -> COMPLETED) |
++----------------------------------------------------------+
+--------------
+CALL sp_record_transaction(NULL, NULL, NULL, 'TRANSFER_OUT', 1, 2, 2000.00, 20.00, 1000.00, 'FAILED', '2024-06-14 12:00:00', 'failed transfer', @failed_txn)
+--------------
+
+ERROR 1644 (45000) at line 47: RULE-05: illegal status transition
+--------------
+UPDATE transactions SET status = 'COMPLETED' WHERE transaction_id = @failed_txn
+--------------
+
+--------------
+SELECT 'RULE-06  restore a soft-deleted transaction' AS rule
+--------------
+
++---------------------------------------------+
+| rule                                        |
++---------------------------------------------+
+| RULE-06  restore a soft-deleted transaction |
++---------------------------------------------+
+--------------
+CALL sp_record_transaction(NULL, NULL, NULL, 'AIRTIME', 1, 6, 300.00, 0.00, 700.00, 'COMPLETED', '2024-06-14 12:30:00', 'to be deleted', @del_txn)
+--------------
+
+--------------
+CALL sp_soft_delete_transaction(@del_txn, 'test')
+--------------
+
+ERROR 1644 (45000) at line 52: RULE-06: a soft-deleted transaction cannot be restored
+--------------
+UPDATE transactions SET is_deleted = 0, deleted_at = NULL WHERE transaction_id = @del_txn
+--------------
+
+--------------
+SELECT 'RULE-07  hard delete a transaction' AS rule
+--------------
+
++------------------------------------+
+| rule                               |
++------------------------------------+
+| RULE-07  hard delete a transaction |
++------------------------------------+
+ERROR 1644 (45000) at line 55: RULE-07: hard delete of transactions is disabled - use sp_soft_delete_transaction
+--------------
+DELETE FROM transactions WHERE transaction_id = 1
+--------------
+
+--------------
+SELECT 'RULE-08  tamper with the audit trail' AS rule
+--------------
+
++--------------------------------------+
+| rule                                 |
++--------------------------------------+
+| RULE-08  tamper with the audit trail |
++--------------------------------------+
+ERROR 1644 (45000) at line 58: RULE-08: audit_trail is append-only
+--------------
+DELETE FROM audit_trail
+--------------
+
+--------------
+SELECT 'RULE-09  rewrite the system log' AS rule
+--------------
+
++---------------------------------+
+| rule                            |
++---------------------------------+
+| RULE-09  rewrite the system log |
++---------------------------------+
+ERROR 1644 (45000) at line 61: RULE-09: system_logs is append-only
+--------------
+UPDATE system_logs SET message = 'nothing to see here'
+--------------
+
+--------------
+SELECT 'RULE-10  edit the text of a raw SMS' AS rule
+--------------
+
++-------------------------------------+
+| rule                                |
++-------------------------------------+
+| RULE-10  edit the text of a raw SMS |
++-------------------------------------+
+ERROR 1644 (45000) at line 64: RULE-10: raw SMS content is immutable
+--------------
+UPDATE sms_messages SET body = 'edited' WHERE sms_id = 1
+--------------
+
+--------------
+SELECT 'ATOMIC  procedure with an unknown category rolls back and logs an ERROR' AS rule
+--------------
+
++-------------------------------------------------------------------------+
+| rule                                                                    |
++-------------------------------------------------------------------------+
+| ATOMIC  procedure with an unknown category rolls back and logs an ERROR |
++-------------------------------------------------------------------------+
+ERROR 1644 (45000) at line 67: Unknown or inactive category code
+--------------
+CALL sp_record_transaction(NULL, NULL, NULL, 'NO_SUCH_CAT', 2, 1, 100, 0, 100, 'COMPLETED', '2024-06-14 10:00:00', 'x', @never)
+--------------
+
+--------------
+SELECT log_level, event_type, message FROM system_logs WHERE event_type = 'TXN_INSERT_FAILED' ORDER BY log_id DESC LIMIT 1
+--------------
+
++-----------+-------------------+-----------------------------------+
+| log_level | event_type        | message                           |
++-----------+-------------------+-----------------------------------+
+| ERROR     | TXN_INSERT_FAILED | Unknown or inactive category code |
++-----------+-------------------+-----------------------------------+

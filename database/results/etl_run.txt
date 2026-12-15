@@ -1,0 +1,2 @@
+batch 6: total=1691 transactions=1617 non_financial=34 failed=0 duplicates_skipped=40
+batch 7: total=1691 transactions=0 non_financial=0 failed=0 duplicates_skipped=1691

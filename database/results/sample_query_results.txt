@@ -1,0 +1,291 @@
+--------------
+SELECT c.category_name,
+       COUNT(*)                                       AS txns,
+       SUM(t.amount)                                  AS total_spent,
+       ROUND(100 * SUM(t.amount) / SUM(SUM(t.amount)) OVER (), 1) AS pct_of_outflow
+  FROM transactions t
+  JOIN transaction_categories c ON c.category_id = t.category_id
+ WHERE c.direction = 'OUT' AND t.status = 'COMPLETED' AND t.is_deleted = 0
+ GROUP BY c.category_id, c.category_name
+ ORDER BY total_spent DESC
+--------------
+
++------------------------------+------+-------------+----------------+
+| category_name                | txns | total_spent | pct_of_outflow |
++------------------------------+------+-------------+----------------+
+| Transfer to Mobile Number    |  587 |  9747551.00 |           59.9 |
+| Payment to Merchant Code     |  658 |  4810766.00 |           29.5 |
+| Other Bill Payment           |    6 |  1182726.00 |            7.3 |
+| Debit by Third-Party Service |   36 |   308000.00 |            1.9 |
+| Cash Withdrawal at Agent     |    3 |    94000.00 |            0.6 |
+| Cash Power (Electricity)     |   11 |    61000.00 |            0.4 |
+| Bundles and Packs            |   21 |    40400.00 |            0.2 |
+| Airtime Purchase             |   15 |    36200.00 |            0.2 |
++------------------------------+------+-------------+----------------+
+--------------
+WITH ordered AS (
+  SELECT t.transaction_id, t.txn_datetime, c.direction, t.amount, t.fee, t.balance_after,
+         LAG(t.balance_after) OVER (ORDER BY t.txn_datetime, t.transaction_id) AS prev_balance
+    FROM transactions t JOIN transaction_categories c ON c.category_id = t.category_id
+   WHERE t.status = 'COMPLETED' AND t.is_deleted = 0
+), checked AS (
+  SELECT *, CASE WHEN direction = 'IN' THEN prev_balance + amount ELSE prev_balance - amount - fee END AS expected_balance
+    FROM ordered WHERE prev_balance IS NOT NULL
+)
+SELECT IF(balance_after = expected_balance, 'OK', 'MISMATCH') AS integrity,
+       COUNT(*) AS transactions, MIN(txn_datetime) AS from_date, MAX(txn_datetime) AS to_date
+  FROM checked GROUP BY integrity
+--------------
+
++-----------+--------------+---------------------+---------------------+
+| integrity | transactions | from_date           | to_date             |
++-----------+--------------+---------------------+---------------------+
+| MISMATCH  |            9 | 2024-07-07 18:03:43 | 2024-12-18 21:50:20 |
+| OK        |         1639 | 2024-05-10 16:31:39 | 2025-01-16 00:13:22 |
++-----------+--------------+---------------------+---------------------+
+--------------
+WITH stats AS (
+  SELECT t.*, c.category_name,
+         AVG(t.amount)         OVER (PARTITION BY t.category_id) AS cat_avg,
+         STDDEV_POP(t.amount)  OVER (PARTITION BY t.category_id) AS cat_sd
+    FROM transactions t JOIN transaction_categories c ON c.category_id = t.category_id
+   WHERE t.is_deleted = 0 AND t.status = 'COMPLETED'
+)
+SELECT transaction_id, category_name, amount, ROUND(cat_avg, 2) AS cat_avg,
+       ROUND((amount - cat_avg) / cat_sd, 2) AS z_score
+  FROM stats
+ WHERE cat_sd > 0 AND (amount - cat_avg) / cat_sd > 3
+ ORDER BY z_score DESC
+--------------
+
++----------------+---------------------------+------------+----------+---------+
+| transaction_id | category_name             | amount     | cat_avg  | z_score |
++----------------+---------------------------+------------+----------+---------+
+|            930 | Transfer to Mobile Number | 1050000.00 | 16605.71 |   15.75 |
+|           1382 | Payment to Merchant Code  |  208750.00 |  7311.19 |   15.07 |
+|           1643 | Transfer to Mobile Number |  820000.00 | 16605.71 |   12.25 |
+|            929 | Cash / Bank Deposit       | 1050000.00 | 44406.45 |   10.55 |
+|            847 | Transfer to Mobile Number |  600000.00 | 16605.71 |    8.89 |
+|           1316 | Payment to Merchant Code  |  107184.00 |  7311.19 |    7.47 |
+|            570 | Cash / Bank Deposit       |  675000.00 | 44406.45 |    6.61 |
+|           1640 | Money Received            |  964177.00 | 85186.56 |    6.35 |
+|            846 | Cash / Bank Deposit       |  600000.00 | 44406.45 |    5.83 |
+|           1235 | Payment to Merchant Code  |   78000.00 |  7311.19 |    5.29 |
+|           1310 | Payment to Merchant Code  |   78000.00 |  7311.19 |    5.29 |
+|            843 | Transfer to Mobile Number |  345000.00 | 16605.71 |    5.01 |
+|            866 | Payment to Merchant Code  |   50000.00 |  7311.19 |    3.19 |
+|            976 | Payment to Merchant Code  |   50000.00 |  7311.19 |    3.19 |
+|            842 | Cash / Bank Deposit       |  345000.00 | 44406.45 |    3.15 |
+|           1182 | Cash / Bank Deposit       |  340000.00 | 44406.45 |    3.10 |
++----------------+---------------------------+------------+----------+---------+
+--------------
+SELECT DATE_FORMAT(t.txn_datetime, '%Y-%m') AS month,
+       COUNT(*)                                                             AS txns,
+       SUM(CASE WHEN c.direction = 'IN' THEN t.amount ELSE 0 END)           AS money_in,
+       SUM(CASE WHEN c.direction = 'OUT' THEN t.amount + t.fee ELSE 0 END)  AS money_out,
+       SUM(SUM(CASE WHEN c.direction = 'IN' THEN t.amount ELSE -(t.amount + t.fee) END))
+           OVER (ORDER BY DATE_FORMAT(t.txn_datetime, '%Y-%m')) AS cumulative_net
+  FROM transactions t JOIN transaction_categories c ON c.category_id = t.category_id
+ WHERE t.status = 'COMPLETED' AND t.is_deleted = 0
+ GROUP BY DATE_FORMAT(t.txn_datetime, '%Y-%m') ORDER BY month
+--------------
+
++---------+------+------------+------------+----------------+
+| month   | txns | money_in   | money_out  | cumulative_net |
++---------+------+------------+------------+----------------+
+| 2024-05 |   98 |  273600.00 |  272120.00 |        1480.00 |
+| 2024-06 |  281 | 1223700.00 | 1212610.00 |       12570.00 |
+| 2024-07 |  228 | 1866270.00 | 1852780.00 |       26060.00 |
+| 2024-08 |  122 |  646000.00 |  687190.00 |      -15130.00 |
+| 2024-09 |  243 | 3587350.00 | 3577810.00 |       -5590.00 |
+| 2024-10 |  186 | 1553763.00 | 1588951.00 |      -40778.00 |
+| 2024-11 |  225 | 3299206.00 | 3062164.00 |      196264.00 |
+| 2024-12 |  189 | 2080860.00 | 2206642.00 |       70482.00 |
+| 2025-01 |   77 | 1851804.00 | 1913166.00 |        9120.00 |
++---------+------+------------+------------+----------------+
+--------------
+WITH RECURSIVE tree AS (
+  SELECT category_id, parent_category_id, category_name, 0 AS depth,
+         CAST(category_name AS CHAR(200)) AS path
+    FROM transaction_categories WHERE parent_category_id IS NULL
+  UNION ALL
+  SELECT c.category_id, c.parent_category_id, c.category_name, tree.depth + 1,
+         CONCAT(tree.path, ' > ', c.category_name)
+    FROM transaction_categories c JOIN tree ON c.parent_category_id = tree.category_id
+)
+SELECT CONCAT(REPEAT('    ', depth), category_name) AS category_tree, path FROM tree ORDER BY path
+--------------
+
++------------------------------+-------------------------------------+
+| category_tree                | path                                |
++------------------------------+-------------------------------------+
+| Cash / Bank Deposit          | Cash / Bank Deposit                 |
+| Cash Withdrawal at Agent     | Cash Withdrawal at Agent            |
+| Debit by Third-Party Service | Debit by Third-Party Service        |
+| Money Received               | Money Received                      |
+| Payments                     | Payments                            |
+|     Airtime Purchase         | Payments > Airtime Purchase         |
+|     Bundles and Packs        | Payments > Bundles and Packs        |
+|     Cash Power (Electricity) | Payments > Cash Power (Electricity) |
+|     Other Bill Payment       | Payments > Other Bill Payment       |
+|     Payment to Merchant Code | Payments > Payment to Merchant Code |
+| Reversal (refund)            | Reversal (refund)                   |
+| Transfer to Mobile Number    | Transfer to Mobile Number           |
++------------------------------+-------------------------------------+
+--------------
+SELECT RANK() OVER (ORDER BY SUM(t.amount) DESC) AS rnk,
+       u.full_name AS counterparty, u.user_type,
+       COUNT(*) AS txns, SUM(t.amount) AS total_moved, SUM(t.fee) AS fees
+  FROM transactions t
+  JOIN users u ON u.user_id = IF(t.sender_id = 1, t.receiver_id, t.sender_id)
+ WHERE (t.sender_id = 1 OR t.receiver_id = 1) AND t.status = 'COMPLETED' AND t.is_deleted = 0
+ GROUP BY u.user_id, u.full_name, u.user_type
+ ORDER BY rnk LIMIT 6
+--------------
+
++-----+---------------------------------+-----------+------+-------------+----------+
+| rnk | counterparty                    | user_type | txns | total_moved | fees     |
++-----+---------------------------------+-----------+------+-------------+----------+
+|   1 | Cash Deposit Agent 250795963036 | AGENT     |  248 | 11012800.00 |     0.00 |
+|   2 | Linda Green                     | CUSTOMER  |  159 |  4554263.00 | 20520.00 |
+|   3 | Samuel Carter                   | CUSTOMER  |  166 |  3738650.00 | 24980.00 |
+|   4 | Samuel Carter                   | CUSTOMER  |  143 |  2160285.00 | 16210.00 |
+|   5 | Samuel Carter                   | CUSTOMER  |  149 |  1788200.00 | 18260.00 |
+|   6 | Jane Smith                      | CUSTOMER  |   11 |  1589851.00 |     0.00 |
++-----+---------------------------------+-----------+------+-------------+----------+
+--------------
+SELECT c.category_name, COUNT(*) AS paid_txns, SUM(t.fee) AS total_fees,
+       ROUND(100 * SUM(t.fee) / SUM(t.amount), 2) AS effective_fee_pct
+  FROM transactions t JOIN transaction_categories c ON c.category_id = t.category_id
+ WHERE t.fee > 0 AND t.is_deleted = 0 AND t.status = 'COMPLETED'
+ GROUP BY c.category_id, c.category_name HAVING SUM(t.fee) > 0 ORDER BY effective_fee_pct DESC
+--------------
+
++---------------------------+-----------+------------+-------------------+
+| category_name             | paid_txns | total_fees | effective_fee_pct |
++---------------------------+-----------+------------+-------------------+
+| Cash Withdrawal at Agent  |         3 |    2050.00 |              2.18 |
+| Other Bill Payment        |         6 |   12820.00 |              1.08 |
+| Transfer to Mobile Number |       585 |   77920.00 |              0.80 |
++---------------------------+-----------+------------+-------------------+
+--------------
+SELECT log_level, event_type, COUNT(*) AS events,
+       COALESCE(SUM(JSON_EXTRACT(details, '$.transactions')), 0) AS transactions_reported,
+       COALESCE(SUM(JSON_EXTRACT(details, '$.duplicates')), 0)   AS duplicates_reported
+  FROM system_logs GROUP BY log_level, event_type ORDER BY FIELD(log_level,'CRITICAL','ERROR','WARNING','INFO'), events DESC
+--------------
+
++-----------+--------------------+--------+-----------------------+---------------------+
+| log_level | event_type         | events | transactions_reported | duplicates_reported |
++-----------+--------------------+--------+-----------------------+---------------------+
+| CRITICAL  | DB_CONNECTION_LOST |      1 |                     0 |                   0 |
+| ERROR     | XML_MALFORMED      |      1 |                     0 |                   0 |
+| WARNING   | DUPLICATE_FILE     |      1 |                     0 |                  14 |
+| INFO      | TXN_CREATED        |   1654 |                     0 |                   0 |
+| INFO      | IMPORT_STARTED     |      5 |                     0 |                   0 |
+| INFO      | IMPORT_COMPLETED   |      5 |                  1654 |                1731 |
++-----------+--------------------+--------+-----------------------+---------------------+
+--------------
+SELECT sms_id, sms_datetime, LEFT(body, 70) AS snippet
+  FROM sms_messages WHERE MATCH(body) AGAINST('withdrawn agent' IN NATURAL LANGUAGE MODE)
+--------------
+
++--------+---------------------+------------------------------------------------------------------------+
+| sms_id | sms_datetime        | snippet                                                                |
++--------+---------------------+------------------------------------------------------------------------+
+|     26 | 2024-05-26 02:10:34 | You Account Holder (*********036) have via agent: Agent Sophia (250790 |
+|   1395 | 2024-11-23 13:23:52 | You Account Holder (*********036) have via agent: Agent Sophia (250788 |
+|   1399 | 2024-11-23 14:09:44 | You Account Holder (*********036) have via agent: Agent John (25078899 |
++--------+---------------------+------------------------------------------------------------------------+
+--------------
+EXPLAIN SELECT transaction_id, amount FROM transactions
+ WHERE category_id = 4 AND txn_datetime BETWEEN '2024-05-10' AND '2024-05-31'
+--------------
+
++------+-------------+--------------+-------+----------------------------------------+-----------------------+---------+------+------+-----------------------+
+| id   | select_type | table        | type  | possible_keys                          | key                   | key_len | ref  | rows | Extra                 |
++------+-------------+--------------+-------+----------------------------------------+-----------------------+---------+------+------+-----------------------+
+|    1 | SIMPLE      | transactions | range | idx_txn_datetime,idx_txn_category_date | idx_txn_category_date | 7       | NULL | 30   | Using index condition |
++------+-------------+--------------+-------+----------------------------------------+-----------------------+---------+------+------+-----------------------+
+--------------
+SELECT JSON_PRETTY(transaction_json) AS transaction_json FROM v_transaction_json
+ WHERE transaction_id = (SELECT MIN(transaction_id) FROM transactions WHERE external_ref IS NOT NULL)
+--------------
+
+*************************** 1. row ***************************
+transaction_json: {
+    "transaction_id": 22,
+    "external_txn_id": "13947831685",
+    "external_ref": "47842929",
+    "txn_datetime": "2024-05-14T21:01:00",
+    "status": "COMPLETED",
+    "amount": 
+    {
+        "value": 25000.00,
+        "fee": 0.00,
+        "total_debit": 25000.00,
+        "currency": "RWF"
+    },
+    "balance_after": 4060.00,
+    "category": 
+    {
+        "category_id": 10,
+        "code": "THIRD_PARTY_DEBIT",
+        "name": "Debit by Third-Party Service",
+        "direction": "OUT"
+    },
+    "sender": 
+    {
+        "user_id": 1,
+        "name": "Account Holder",
+        "phone": "250788000001",
+        "type": "CUSTOMER"
+    },
+    "receiver": 
+    {
+        "user_id": 15,
+        "name": "DIRECT PAYMENT LTD",
+        "phone": null,
+        "type": "MERCHANT"
+    },
+    "tags": 
+    [
+        "THIRD_PARTY",
+        "SUSPICIOUS"
+    ],
+    "source_sms": 
+    {
+        "sms_id": 22,
+        "address": "M-Money",
+        "received_at": "2024-05-14T21:01:09",
+        "body": "*164*S*Y'ello,A transaction of 25000 RWF by DIRECT PAYMENT LTD on your MOMO account was successfully completed at 2024-05-14 21:01:00. Message from debit receiver: . Your new balance:4060 RWF. Fee was 0 RWF. Financial Transaction Id: 13947831685. External Transaction Id: 47842929.*EN#"
+    }
+}
+--------------
+SELECT m.message_class, COUNT(*) AS messages,
+       ROUND(100 * COUNT(*) / SUM(COUNT(*)) OVER (), 1) AS pct_of_messages,
+       MIN(m.sms_datetime) AS first_seen, MAX(m.sms_datetime) AS last_seen
+  FROM sms_messages m GROUP BY m.message_class ORDER BY messages DESC
+--------------
+
++---------------+----------+-----------------+---------------------+---------------------+
+| message_class | messages | pct_of_messages | first_seen          | last_seen           |
++---------------+----------+-----------------+---------------------+---------------------+
+| TRANSACTION   |     1654 |            97.8 | 2024-05-10 16:30:58 | 2025-01-16 00:13:29 |
+| NOTIFICATION  |       29 |             1.7 | 2024-06-11 06:26:18 | 2025-01-13 14:43:07 |
+| OTP           |        8 |             0.5 | 2024-05-26 13:17:31 | 2024-08-24 10:23:39 |
++---------------+----------+-----------------+---------------------+---------------------+
+--------------
+SELECT full_name, COUNT(*) AS distinct_till_codes, MIN(momo_code) AS first_code, MAX(momo_code) AS last_code
+  FROM users WHERE user_type = 'MERCHANT' GROUP BY full_name HAVING COUNT(*) > 1 ORDER BY distinct_till_codes DESC
+--------------
+
++---------------+---------------------+------------+-----------+
+| full_name     | distinct_till_codes | first_code | last_code |
++---------------+---------------------+------------+-----------+
+| Alex Doe      |                 143 | 10834      | 98340     |
+| Jane Smith    |                 138 | 10418      | 99855     |
+| Linda Green   |                 130 | 10831      | 99703     |
+| Samuel Carter |                 128 | 11135      | 99589     |
+| Robert Brown  |                 119 | 10193      | 99509     |
++---------------+---------------------+------------+-----------+

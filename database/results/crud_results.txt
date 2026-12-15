@@ -1,0 +1,364 @@
+--------------
+SELECT '=== CREATE 1: insert a new user through the idempotent procedure ===' AS test
+--------------
+
++----------------------------------------------------------------------+
+| test                                                                 |
++----------------------------------------------------------------------+
+| === CREATE 1: insert a new user through the idempotent procedure === |
++----------------------------------------------------------------------+
+--------------
+CALL sp_get_or_create_user('250788000099', 'Diane Ingabire', 'CUSTOMER', NULL, @new_user)
+--------------
+
+--------------
+SELECT @new_user AS new_user_id
+--------------
+
++-------------+
+| new_user_id |
++-------------+
+|          22 |
++-------------+
+--------------
+CALL sp_get_or_create_user('250788000099', 'Diane Ingabire', 'CUSTOMER', NULL, @same_user)
+--------------
+
+--------------
+SELECT @same_user AS same_id_returned_second_time
+--------------
+
++------------------------------+
+| same_id_returned_second_time |
++------------------------------+
+|                           22 |
++------------------------------+
+--------------
+SELECT user_id, phone_number, full_name, user_type, account_status FROM users WHERE user_id = @new_user
+--------------
+
++---------+--------------+----------------+-----------+----------------+
+| user_id | phone_number | full_name      | user_type | account_status |
++---------+--------------+----------------+-----------+----------------+
+|      22 | 250788000099 | Diane Ingabire | CUSTOMER  | ACTIVE         |
++---------+--------------+----------------+-----------+----------------+
+--------------
+SELECT '=== CREATE 2: insert raw SMS then record its transaction atomically ===' AS test
+--------------
+
++-------------------------------------------------------------------------+
+| test                                                                    |
++-------------------------------------------------------------------------+
+| === CREATE 2: insert raw SMS then record its transaction atomically === |
++-------------------------------------------------------------------------+
+--------------
+INSERT INTO sms_messages (batch_id, protocol, address, sms_timestamp_ms, sms_datetime, sms_type, body, service_center, readable_date, contact_name, date_sent_ms, sub_id, message_class)
+VALUES (3, 0, 'M-Money', 1718400000000, '2024-06-14 22:40:00', 1,
+        'You have received 30000 RWF from Diane Ingabire (*********099) on your mobile money account at 2024-06-14 22:40:00. Message from sender: . Your new balance:95000 RWF. Financial Transaction Id: 66120130001.',
+        '+250788110381', '14 Jun 2024 10:40:05 PM', '(Unknown)', 1718400000000, 6, 'TRANSACTION')
+--------------
+
+--------------
+SET @sms = LAST_INSERT_ID()
+--------------
+
+--------------
+CALL sp_record_transaction(@sms, '66120130001', NULL, 'TRANSFER_IN', @new_user, 1, 30000.00, 0.00, 95000.00,
+                           'COMPLETED', '2024-06-14 22:40:00', 'Money Received: Diane Ingabire', @new_txn)
+--------------
+
+--------------
+SELECT @new_txn AS new_transaction_id
+--------------
+
++--------------------+
+| new_transaction_id |
++--------------------+
+|                 38 |
++--------------------+
+--------------
+SELECT transaction_id, external_txn_id, amount, fee, total_debit, balance_after, status FROM transactions WHERE transaction_id = @new_txn
+--------------
+
++----------------+-----------------+----------+------+-------------+---------------+-----------+
+| transaction_id | external_txn_id | amount   | fee  | total_debit | balance_after | status    |
++----------------+-----------------+----------+------+-------------+---------------+-----------+
+|             38 | 66120130001     | 30000.00 | 0.00 |    30000.00 |      95000.00 | COMPLETED |
++----------------+-----------------+----------+------+-------------+---------------+-----------+
+--------------
+SELECT sms_id, is_parsed, message_class FROM sms_messages WHERE sms_id = @sms
+--------------
+
++--------+-----------+---------------+
+| sms_id | is_parsed | message_class |
++--------+-----------+---------------+
+|     41 |         1 | TRANSACTION   |
++--------+-----------+---------------+
+--------------
+SELECT '=== READ 1: latest 5 transactions with names and categories (JOIN view) ===' AS test
+--------------
+
++-----------------------------------------------------------------------------+
+| test                                                                        |
++-----------------------------------------------------------------------------+
+| === READ 1: latest 5 transactions with names and categories (JOIN view) === |
++-----------------------------------------------------------------------------+
+--------------
+SELECT transaction_id, txn_datetime, category_name, sender_name, receiver_name, amount, fee, status
+  FROM v_transaction_details ORDER BY txn_datetime DESC LIMIT 5
+--------------
+
++----------------+---------------------+------------------------------+----------------+-----------------------+----------+------+-----------+
+| transaction_id | txn_datetime        | category_name                | sender_name    | receiver_name         | amount   | fee  | status    |
++----------------+---------------------+------------------------------+----------------+-----------------------+----------+------+-----------+
+|             38 | 2024-06-14 22:40:00 | Money Received               | Diane Ingabire | Account Holder        | 30000.00 | 0.00 | COMPLETED |
+|             37 | 2024-06-14 07:52:10 | Debit by Third-Party Service | Account Holder | DIRECT PAYMENT LTD    | 25000.00 | 0.00 | COMPLETED |
+|             36 | 2024-06-11 06:26:11 | Bundles and Packs            | Account Holder | MTN Bundles and Packs |  2000.00 | 0.00 | COMPLETED |
+|             35 | 2024-06-09 15:58:28 | Airtime Purchase             | Account Holder | MTN Airtime           |  1000.00 | 0.00 | COMPLETED |
+|             34 | 2024-06-09 14:58:25 | Airtime Purchase             | Account Holder | MTN Airtime           |  2000.00 | 0.00 | COMPLETED |
++----------------+---------------------+------------------------------+----------------+-----------------------+----------+------+-----------+
+--------------
+SELECT '=== READ 2: every transaction with its tags (M:N through the junction table) ===' AS test
+--------------
+
++----------------------------------------------------------------------------------+
+| test                                                                             |
++----------------------------------------------------------------------------------+
+| === READ 2: every transaction with its tags (M:N through the junction table) === |
++----------------------------------------------------------------------------------+
+--------------
+SELECT t.transaction_id, t.amount, GROUP_CONCAT(g.tag_name ORDER BY g.tag_name SEPARATOR ', ') AS tags
+  FROM transactions t
+  JOIN transaction_tags tt ON tt.transaction_id = t.transaction_id
+  JOIN tags g ON g.tag_id = tt.tag_id
+ GROUP BY t.transaction_id, t.amount ORDER BY t.transaction_id LIMIT 8
+--------------
+
++----------------+----------+-------------------------+
+| transaction_id | amount   | tags                    |
++----------------+----------+-------------------------+
+|              1 |  2000.00 | REVIEWED                |
+|              2 |  1000.00 | REVIEWED                |
+|              3 |   600.00 | REVIEWED                |
+|              4 | 40000.00 | CASH_IN                 |
+|              5 |  2000.00 | RECURRING               |
+|              6 | 10000.00 | FEE_CHARGED             |
+|              7 |  1000.00 | FEE_CHARGED             |
+|              8 |  2000.00 | BILL_PAYMENT, RECURRING |
++----------------+----------+-------------------------+
+--------------
+SELECT '=== READ 3: stored procedure - statement for the wallet owner, 10-12 May 2024 ===' AS test
+--------------
+
++-----------------------------------------------------------------------------------+
+| test                                                                              |
++-----------------------------------------------------------------------------------+
+| === READ 3: stored procedure - statement for the wallet owner, 10-12 May 2024 === |
++-----------------------------------------------------------------------------------+
+--------------
+CALL sp_user_statement('250788000001', '2024-05-10', '2024-05-12')
+--------------
+
++----------------+---------------------+---------------------------+-----------+--------+----------+--------+---------------+---------------------------------+
+| transaction_id | txn_datetime        | category_name             | status    | side   | amount   | fee    | balance_after | counterparty                    |
++----------------+---------------------+---------------------------+-----------+--------+----------+--------+---------------+---------------------------------+
+|              1 | 2024-05-10 16:30:51 | Money Received            | COMPLETED | CREDIT |  2000.00 |   0.00 |       2000.00 | Jane Smith                      |
+|              2 | 2024-05-10 16:31:39 | Payment to Merchant Code  | COMPLETED | DEBIT  |  1000.00 |   0.00 |       1000.00 | Jane Smith                      |
+|              3 | 2024-05-10 21:32:32 | Payment to Merchant Code  | COMPLETED | DEBIT  |   600.00 |   0.00 |        400.00 | Samuel Carter                   |
+|              4 | 2024-05-11 18:43:49 | Cash / Bank Deposit       | COMPLETED | CREDIT | 40000.00 |   0.00 |      40400.00 | Cash Deposit Agent 250795963036 |
+|              5 | 2024-05-11 18:48:42 | Payment to Merchant Code  | COMPLETED | DEBIT  |  2000.00 |   0.00 |      38400.00 | Samuel Carter                   |
+|              6 | 2024-05-11 20:34:47 | Transfer to Mobile Number | COMPLETED | DEBIT  | 10000.00 | 100.00 |      28300.00 | Samuel Carter                   |
+|              7 | 2024-05-12 03:47:33 | Transfer to Mobile Number | COMPLETED | DEBIT  |  1000.00 |  20.00 |      27280.00 | Samuel Carter                   |
+|              8 | 2024-05-12 11:41:28 | Airtime Purchase          | COMPLETED | DEBIT  |  2000.00 |   0.00 |      25280.00 | MTN Airtime                     |
+|              9 | 2024-05-12 13:26:13 | Payment to Merchant Code  | COMPLETED | DEBIT  | 10900.00 |   0.00 |      14380.00 | Jane Smith                      |
+|             10 | 2024-05-12 13:34:25 | Payment to Merchant Code  | COMPLETED | DEBIT  |  3500.00 |   0.00 |      10880.00 | Alex Doe                        |
+|             11 | 2024-05-12 17:58:15 | Payment to Merchant Code  | COMPLETED | DEBIT  |  1000.00 |   0.00 |       9880.00 | Robert Brown                    |
+|             12 | 2024-05-12 18:08:58 | Payment to Merchant Code  | COMPLETED | DEBIT  |  5000.00 |   0.00 |       4880.00 | Linda Green                     |
+|             13 | 2024-05-12 19:23:50 | Transfer to Mobile Number | COMPLETED | DEBIT  |  1700.00 | 100.00 |       3080.00 | Samuel Carter                   |
+|             14 | 2024-05-12 20:49:30 | Transfer to Mobile Number | COMPLETED | DEBIT  |  2000.00 | 100.00 |        980.00 | Samuel Carter                   |
++----------------+---------------------+---------------------------+-----------+--------+----------+--------+---------------+---------------------------------+
+--------------
+SELECT '=== UPDATE 1: annotate a transaction (allowed: description is not a financial field) ===' AS test
+--------------
+
++------------------------------------------------------------------------------------------+
+| test                                                                                     |
++------------------------------------------------------------------------------------------+
+| === UPDATE 1: annotate a transaction (allowed: description is not a financial field) === |
++------------------------------------------------------------------------------------------+
+--------------
+UPDATE transactions SET description = 'Verified against receipt' WHERE transaction_id = 2
+--------------
+
+--------------
+SELECT transaction_id, description, updated_at FROM transactions WHERE transaction_id = 2
+--------------
+
++----------------+--------------------------+---------------------+
+| transaction_id | description              | updated_at          |
++----------------+--------------------------+---------------------+
+|              2 | Verified against receipt | 2026-12-10 10:02:40 |
++----------------+--------------------------+---------------------+
+--------------
+SELECT '=== UPDATE 2: PENDING -> COMPLETED (legal status transition) ===' AS test
+--------------
+
++------------------------------------------------------------------+
+| test                                                             |
++------------------------------------------------------------------+
+| === UPDATE 2: PENDING -> COMPLETED (legal status transition) === |
++------------------------------------------------------------------+
+--------------
+CALL sp_record_transaction(NULL, NULL, NULL, 'AIRTIME', 1, 6, 500.00, 0.00, 94500.00, 'PENDING', '2024-06-14 22:45:00', 'Airtime Purchase: pending', @pending_txn)
+--------------
+
+--------------
+SELECT transaction_id, status FROM transactions WHERE transaction_id = @pending_txn
+--------------
+
++----------------+---------+
+| transaction_id | status  |
++----------------+---------+
+|             39 | PENDING |
++----------------+---------+
+--------------
+UPDATE transactions SET status = 'COMPLETED' WHERE transaction_id = @pending_txn
+--------------
+
+--------------
+SELECT transaction_id, status FROM transactions WHERE transaction_id = @pending_txn
+--------------
+
++----------------+-----------+
+| transaction_id | status    |
++----------------+-----------+
+|             39 | COMPLETED |
++----------------+-----------+
+--------------
+SELECT '=== UPDATE 3: reverse a completed transaction with the procedure ===' AS test
+--------------
+
++----------------------------------------------------------------------+
+| test                                                                 |
++----------------------------------------------------------------------+
+| === UPDATE 3: reverse a completed transaction with the procedure === |
++----------------------------------------------------------------------+
+--------------
+CALL sp_reverse_transaction(4, 'Customer dispute #4471')
+--------------
+
+--------------
+SELECT transaction_id, status, description FROM transactions WHERE transaction_id = 4
+--------------
+
++----------------+----------+-----------------------------------------------------------------------------------------+
+| transaction_id | status   | description                                                                             |
++----------------+----------+-----------------------------------------------------------------------------------------+
+|              4 | REVERSED | Cash / Bank Deposit: Cash Deposit Agent 250795963036 [REVERSED: Customer dispute #4471] |
++----------------+----------+-----------------------------------------------------------------------------------------+
+--------------
+SELECT '=== UPDATE 4: suspend a user ===' AS test
+--------------
+
++----------------------------------+
+| test                             |
++----------------------------------+
+| === UPDATE 4: suspend a user === |
++----------------------------------+
+--------------
+UPDATE users SET account_status = 'SUSPENDED' WHERE phone_number = '250788000099'
+--------------
+
+--------------
+SELECT user_id, full_name, account_status FROM users WHERE phone_number = '250788000099'
+--------------
+
++---------+----------------+----------------+
+| user_id | full_name      | account_status |
++---------+----------------+----------------+
+|      22 | Diane Ingabire | SUSPENDED      |
++---------+----------------+----------------+
+--------------
+SELECT '=== DELETE 1: remove an unused tag (allowed - nothing references it) ===' AS test
+--------------
+
++--------------------------------------------------------------------------+
+| test                                                                     |
++--------------------------------------------------------------------------+
+| === DELETE 1: remove an unused tag (allowed - nothing references it) === |
++--------------------------------------------------------------------------+
+--------------
+INSERT INTO tags (tag_name, description) VALUES ('TEMP_TEST', 'temporary')
+--------------
+
+--------------
+DELETE FROM tags WHERE tag_name = 'TEMP_TEST'
+--------------
+
+--------------
+SELECT COUNT(*) AS temp_tags_left FROM tags WHERE tag_name = 'TEMP_TEST'
+--------------
+
++----------------+
+| temp_tags_left |
++----------------+
+|              0 |
++----------------+
+--------------
+SELECT '=== DELETE 2: soft delete a transaction (the supported way) ===' AS test
+--------------
+
++-----------------------------------------------------------------+
+| test                                                            |
++-----------------------------------------------------------------+
+| === DELETE 2: soft delete a transaction (the supported way) === |
++-----------------------------------------------------------------+
+--------------
+CALL sp_soft_delete_transaction(@new_txn, 'Entered by mistake during testing')
+--------------
+
+--------------
+SELECT transaction_id, is_deleted, deleted_at, delete_reason FROM transactions WHERE transaction_id = @new_txn
+--------------
+
++----------------+------------+---------------------+-----------------------------------+
+| transaction_id | is_deleted | deleted_at          | delete_reason                     |
++----------------+------------+---------------------+-----------------------------------+
+|             38 |          1 | 2026-12-10 10:02:40 | Entered by mistake during testing |
++----------------+------------+---------------------+-----------------------------------+
+--------------
+SELECT COUNT(*) AS visible_in_view FROM v_transaction_details WHERE transaction_id = @new_txn
+--------------
+
++-----------------+
+| visible_in_view |
++-----------------+
+|               0 |
++-----------------+
+--------------
+SELECT '=== AUDIT: what the triggers recorded for the reversed transaction (4) and the new one ===' AS test
+--------------
+
++--------------------------------------------------------------------------------------------+
+| test                                                                                       |
++--------------------------------------------------------------------------------------------+
+| === AUDIT: what the triggers recorded for the reversed transaction (4) and the new one === |
++--------------------------------------------------------------------------------------------+
+--------------
+SELECT audit_id, record_id, action,
+       JSON_UNQUOTE(JSON_EXTRACT(old_values, '$.status'))  AS old_status,
+       JSON_UNQUOTE(JSON_EXTRACT(new_values, '$.status'))  AS new_status,
+       JSON_EXTRACT(new_values, '$.is_deleted')            AS is_deleted,
+       changed_by
+  FROM audit_trail
+ WHERE record_id IN (4, @new_txn) ORDER BY audit_id
+--------------
+
++----------+-----------+--------+------------+------------+------------+----------------+
+| audit_id | record_id | action | old_status | new_status | is_deleted | changed_by     |
++----------+-----------+--------+------------+------------+------------+----------------+
+|        4 |         4 | INSERT | NULL       | COMPLETED  | NULL       | root@localhost |
+|       38 |        38 | INSERT | NULL       | COMPLETED  | NULL       | root@localhost |
+|       42 |         4 | UPDATE | COMPLETED  | REVERSED   | 0          | root@localhost |
+|       43 |        38 | UPDATE | COMPLETED  | COMPLETED  | 1          | root@localhost |
++----------+-----------+--------+------------+------------+------------+----------------+

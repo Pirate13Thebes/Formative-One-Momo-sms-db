@@ -1,0 +1,51 @@
+##### ANALYST: allowed - masked view
++----------------+------------------+---------------+-----------------+---------+
+| transaction_id | category_name    | sender_masked | receiver_masked | amount  |
++----------------+------------------+---------------+-----------------+---------+
+|              8 | Airtime Purchase | 25078****001  | NULL            | 2000.00 |
+|             28 | Airtime Purchase | 25078****001  | NULL            | 2000.00 |
+|             34 | Airtime Purchase | 25078****001  | NULL            | 2000.00 |
+|             35 | Airtime Purchase | 25078****001  | NULL            | 1000.00 |
+|             39 | Airtime Purchase | 25078****001  | NULL            |  500.00 |
++----------------+------------------+---------------+-----------------+---------+
+##### ANALYST: denied - raw users table (personal data)
+--------------
+SELECT full_name, phone_number FROM users
+--------------
+
+ERROR 1142 (42000) at line 1: SELECT command denied to user 'momo_analyst'@'localhost' for table `momo_sms_db`.`users`
+##### ANALYST: denied - raw SMS text
+--------------
+SELECT body FROM sms_messages LIMIT 1
+--------------
+
+ERROR 1142 (42000) at line 1: SELECT command denied to user 'momo_analyst'@'localhost' for table `momo_sms_db`.`sms_messages`
+##### ANALYST: denied - write
+--------------
+UPDATE transactions SET amount = 1 WHERE transaction_id = 1
+--------------
+
+ERROR 1142 (42000) at line 1: UPDATE command denied to user 'momo_analyst'@'localhost' for table `momo_sms_db`.`transactions`
+##### APP: allowed - read and call procedures
++----------------------+
+| visible_transactions |
++----------------------+
+|                   39 |
++----------------------+
+##### APP: denied - DELETE privilege not granted
+--------------
+DELETE FROM tags WHERE tag_name = 'RECURRING'
+--------------
+
+ERROR 1142 (42000) at line 1: DELETE command denied to user 'momo_app'@'localhost' for table `momo_sms_db`.`tags`
+##### APP: denied - DROP / ALTER not granted
+--------------
+DROP TABLE transactions
+--------------
+
+ERROR 1142 (42000) at line 1: DROP command denied to user 'momo_app'@'localhost' for table `momo_sms_db`.`transactions`
+--------------
+ALTER TABLE users ADD COLUMN hacked INT
+--------------
+
+ERROR 1142 (42000) at line 1: ALTER command denied to user 'momo_app'@'localhost' for table `momo_sms_db`.`users`
