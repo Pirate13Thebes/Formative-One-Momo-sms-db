@@ -2,6 +2,7 @@
 
 > **Team:** `Group Two` &nbsp;|&nbsp; 
 > **Members:** `Abdul-Jalil Fuseini`, `Chrys Elise Gnagne`, `Noelle Ingabire`, `Abduljabbar AbdulKadir`,`Grace Umwiza`
+> **Team Participation Sheet Link:** https://docs.google.com/spreadsheets/d/1DqY_Xh0uOTDVt5GJn0yGeCDAHAeqdcY7qzi8OwztYKU/edit?usp=sharing
 
 A relational database (MySQL 8) that stores, validates and analyses mobile-money (MoMo) SMS data exported as XML.
 It turns raw `<sms>` messages into clean transactions, keeps the original evidence, logs every processing step, and
