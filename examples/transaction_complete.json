@@ -1,0 +1,58 @@
+{
+  "transaction_id": 22,
+  "external_txn_id": "13947831685",
+  "external_ref": "47842929",
+  "txn_datetime": "2024-05-14T21:01:00",
+  "status": "COMPLETED",
+  "amount": {
+    "value": 25000.0,
+    "fee": 0.0,
+    "total_debit": 25000.0,
+    "currency": "RWF"
+  },
+  "balance_after": 4060.0,
+  "category": {
+    "category_id": 10,
+    "code": "THIRD_PARTY_DEBIT",
+    "name": "Debit by Third-Party Service",
+    "direction": "OUT"
+  },
+  "sender": {
+    "user_id": 1,
+    "name": "Account Holder",
+    "phone": "250788000001",
+    "type": "CUSTOMER"
+  },
+  "receiver": {
+    "user_id": 15,
+    "name": "DIRECT PAYMENT LTD",
+    "phone": null,
+    "type": "MERCHANT"
+  },
+  "tags": [
+    "THIRD_PARTY",
+    "SUSPICIOUS"
+  ],
+  "source_sms": {
+    "sms_id": 22,
+    "address": "M-Money",
+    "received_at": "2024-05-14T21:01:09",
+    "body": "*164*S*Y'ello,A transaction of 25000 RWF by DIRECT PAYMENT LTD on your MOMO account was successfully completed at 2024-05-14 21:01:00. Message from debit receiver: . Your new balance:4060 RWF. Fee was 0 RWF. Financial Transaction Id: 13947831685. External Transaction Id: 47842929.*EN#"
+  },
+  "description": "Debit by Third-Party Service: DIRECT PAYMENT LTD",
+  "audit_trail": [
+    {
+      "audit_id": 22,
+      "action": "INSERT",
+      "changed_by": "root@localhost",
+      "changed_at": "2026-12-10T10:02:46"
+    }
+  ],
+  "_links": {
+    "self": "/api/v1/transactions/22",
+    "sender": "/api/v1/users/1",
+    "receiver": "/api/v1/users/15",
+    "category": "/api/v1/categories/10",
+    "source_sms": "/api/v1/sms/22"
+  }
+}
